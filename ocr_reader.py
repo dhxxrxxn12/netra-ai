@@ -61,11 +61,25 @@ def extract_text_blocks(image, min_confidence=0.3, languages=("en",)):
             "text": text,
             "confidence": round(float(prob), 3),
             "x_center_norm": round(((min(xs) + max(xs)) / 2) / max(width, 1), 3),
+            "y_center_norm": round(((min(ys) + max(ys)) / 2) / max(height, 1), 3),
             "width_ratio": round(bw / max(width, 1), 4),
             "height_ratio": round(bh / max(height, 1), 4),
             "area_ratio": round((bw * bh) / max(width * height, 1), 4),
         })
-    return blocks
+    return sort_blocks(blocks)
+
+
+def sort_blocks(blocks):
+    """Reading order: top-to-bottom rows (bucketed by y), left-to-right in a row.
+
+    EasyOCR returns blocks in detection order, which scrambles multi-line
+    documents - a blind listener hears the page in the wrong order.
+    """
+    def key(b):
+        y = float(b.get("y_center_norm", 0.5))
+        return (round(y * 12), float(b.get("x_center_norm", 0.5)))
+
+    return sorted(blocks or [], key=key)
 
 
 def extract_texts(image, min_confidence=0.3, languages=("en",)):

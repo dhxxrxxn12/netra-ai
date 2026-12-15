@@ -52,6 +52,11 @@ python live_webcam.py --faces             # continuous spoken webcam narration
 | `live_webcam.py` | Continuous real-time webcam narration CLI (Phase 3) |
 | `docs/make_demo_video.py` | Regenerates the narrated `docs/demo.mp4` |
 | `voice_input.py` | Voice commands: mic recording + local Whisper-tiny + command parser |
+| `quality.py` | Photo-quality tips: too dark / washed out / blurry (spoken first) |
+| `colors.py` | Dominant centre colours with names ("red (45%)") |
+| `qr_reader.py` | QR/barcode decoding (UPI codes, tickets, product codes) via OpenCV |
+| `info_finder.py` | Expiry dates, amounts, dates, phone numbers from OCR text |
+| `image_utils.py` | Downscale large phone photos before OCR/YOLO |
 | `outputs/history.csv` | Auto-generated log of every description (Phase 2) |
 | `tests/test_describer.py` | Unit tests for the description logic (stdlib only) |
 
@@ -159,6 +164,25 @@ python3 -m unittest discover -s tests -v
 - Currency cross-check: if the trained classifier and OCR heuristic
   confidently disagree, the app warns with both denominations.
 - Voice command recording window widened to 6 seconds for longer phrases.
+
+### Blind-user assist features
+
+- **Photo-quality guidance** (`quality.py`): brightness + blur measured on
+  every photo; spoken tips first ("very dark - add light", "blurry - hold
+  steady and get closer") so blind photographers can re-take successfully.
+- **Colour identification** (`colors.py`): dominant colours of the image
+  centre with names/percentages ("red (45%), white (30%)") - now also a
+  voice command ("what colour is this?") and `--colors` in live mode.
+- **QR/barcode reading** (`qr_reader.py`): UPI codes, tickets and product
+  barcodes decoded with OpenCV and spoken (truncated in speech, full text
+  shown on screen).
+- **Important-information finder** (`info_finder.py`): expiry dates,
+  amounts (₹/Rs/total), dates and phone numbers pulled out of OCR text and
+  spoken as their own section - medicine strips, bills, receipts.
+- **Reading-order OCR**: blocks sorted top-to-bottom, left-to-right so
+  documents are heard in page order.
+- **Safety caution**: a large object dead-centre is announced first -
+  "Caution: a person is very close in front of you."
 
 ## Future ideas
 

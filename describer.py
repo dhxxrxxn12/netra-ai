@@ -40,7 +40,8 @@ def _clean_texts(texts):
     return cleaned
 
 
-def build_description(texts, detections, mode="full", scene=None, faces=None, currency=None):
+def build_description(texts, detections, mode="full", scene=None, faces=None, currency=None,
+                      quality=None, colors=None, qr_texts=None, info=None):
     """Build the final description that will be shown and spoken.
 
     texts: list[str] from OCR
@@ -49,8 +50,24 @@ def build_description(texts, detections, mode="full", scene=None, faces=None, cu
     scene: optional one-line BLIP caption (used in full/objects modes)
     faces: optional [{'name', 'known', 'x_center_norm'}, ...] from faces.py
     currency: optional result dict from currency.py (None = check not run)
+    quality: optional {'warnings': [...]} from quality.py (safety tips first)
+    colors: optional [{'name', 'percent'}, ...] dominant centre colours
+    qr_texts: optional list of decoded QR/barcode strings
+    info: optional {'expiry','dates','amounts','phones'} from info_finder.py
     """
     parts = []
+
+    # Safety first: a large object dead-centre is likely an obstacle in the path.
+    if mode in ("full", "objects_only"):
+        for det in sorted(detections or [], key=lambda d: d.get("confidence", 0), reverse=True):
+            x = float(det.get("x_center_norm", 0.5))
+            if 0.33 <= x <= 0.66 and float(det.get("area_ratio", 0)) >= 0.15:
+                label = str(det.get("label", "object")).replace("_", " ")
+                parts.append(f"Caution: {_article(label)} {label} is very close in front of you.")
+                break
+
+    if quality and quality.get("warnings"):
+        parts.append(" ".join(quality["warnings"]))
 
     if mode in ("full", "objects_only") and scene:
         scene_text = " ".join(str(scene).split()).strip().rstrip(".")
@@ -99,6 +116,28 @@ def build_description(texts, detections, mode="full", scene=None, faces=None, cu
             )
         else:
             parts.append("Currency check: I could not identify a currency note in this image.")
+
+    if mode in ("full", "objects_only") and colors:
+        top = ", ".join(f"{c.get('name')} ({c.get('percent')}%)" for c in colors[:3])
+        parts.append(f"Main colours in the centre of the image: {top}.")
+
+    if qr_texts:
+        for text in qr_texts[:2]:
+            shown = str(text)[:160]
+            parts.append(f"QR or barcode found: {shown}")
+
+    if mode in ("full", "text_only") and info:
+        bits = []
+        if info.get("expiry"):
+            bits.append("Possible expiry date: " + ", ".join(info["expiry"]))
+        if info.get("amounts"):
+            bits.append("Amounts found: " + ", ".join(info["amounts"]))
+        if info.get("dates"):
+            bits.append("Dates found: " + ", ".join(info["dates"]))
+        if info.get("phones"):
+            bits.append("Phone numbers found: " + ", ".join(info["phones"]))
+        if bits:
+            parts.append("Important information. " + "; ".join(bits) + ".")
 
     if not parts:
         if mode == "full":

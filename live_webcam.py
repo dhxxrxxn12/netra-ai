@@ -28,6 +28,7 @@ def main():
     parser.add_argument("--no-voice", action="store_true", help="disable spoken output")
     parser.add_argument("--scene", action="store_true", help="add BLIP scene summary (slower)")
     parser.add_argument("--faces", action="store_true", help="add known-person alerts")
+    parser.add_argument("--colors", action="store_true", help="add main centre colours of each frame")
     parser.add_argument("--conf", type=float, default=0.40, help="YOLO confidence threshold")
     args = parser.parse_args()
 
@@ -86,8 +87,24 @@ def main():
                         faces = identify_faces(frame)
                     except Exception as exc:
                         print(f"Face alerts failed: {type(exc).__name__}")
+                quality_result, colors_list = None, None
+                try:
+                    from quality import assess_image
+
+                    quality_result = assess_image(frame)
+                except Exception:
+                    quality_result = None
+                if args.colors:
+                    try:
+                        from colors import dominant_colors
+
+                        colors_list = dominant_colors(
+                            cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), top_n=2)
+                    except Exception:
+                        colors_list = None
                 description = build_description([], detections, mode="objects_only",
-                                                scene=scene, faces=faces)
+                                                scene=scene, faces=faces,
+                                                quality=quality_result, colors=colors_list)
                 print(f"[{time.strftime('%H:%M:%S')}] {description}")
                 if description != last_description:
                     speak(description)

@@ -14,6 +14,9 @@ from PIL import Image
 
 from describer import build_description, closeness_from_area, position_from_x
 from image_utils import resize_for_processing
+from info_finder import find_important_info
+from qr_reader import decode_qr
+from quality import assess_image
 from speech import synthesize_mp3
 
 # Phase 4: optional live WebRTC video (pip install -r requirements-webrtc.txt).
@@ -147,6 +150,8 @@ def _voice_command():
                 st.session_state["scene_opt"] = True
             if parsed["currency"]:
                 st.session_state["currency_opt"] = True
+            if parsed.get("colors"):
+                st.session_state["colors_opt"] = True
             if parsed["faces"]:
                 st.session_state["faces_opt"] = True
             if parsed.get("capture"):
@@ -170,6 +175,7 @@ with st.sidebar:
         value=False, key="scene_opt",
     )
     enable_currency = st.checkbox("Check Indian currency note (estimate only)", value=False, key="currency_opt")
+    enable_colors = st.checkbox("Identify main colours (centre of image)", value=False, key="colors_opt")
     enable_faces = st.checkbox("Identify known people (face alerts)", value=False, key="faces_opt")
 
     st.markdown("---")
@@ -269,6 +275,7 @@ if _autodemo or _voice_auto or st.button("🔊 Describe This Image", type="prima
     faces_list, currency = None, None
     currency_warning = None
     ocr_blocks = []
+    quality_result, colors_list, qr_texts, info_result = None, None, None, None
 
     if demo_mode:
         texts, detections = DEMO_TEXTS, DEMO_DETECTIONS
@@ -278,8 +285,29 @@ if _autodemo or _voice_auto or st.button("🔊 Describe This Image", type="prima
             faces_list = DEMO_FACES
         if enable_currency:
             currency = DEMO_CURRENCY
+        quality_result = {"warnings": []}
+        if enable_colors:
+            colors_list = [{"name": "red", "percent": 40}, {"name": "white", "percent": 35}]
+        if mode in ("full", "objects_only"):
+            qr_texts = ["https://example.com/netra-demo"]
+        info_result = find_important_info(DEMO_TEXTS)
         st.info("Demo Mode: showing sample results so you can test the UI, describer and voice.")
     else:
+        try:
+            quality_result = assess_image(image)
+        except Exception:
+            quality_result = None
+        try:
+            qr_texts = decode_qr(image)
+        except Exception:
+            qr_texts = None
+        if enable_colors:
+            try:
+                from colors import dominant_colors
+
+                colors_list = dominant_colors(image)
+            except Exception as exc:
+                st.warning(f"Colour identification failed ({type(exc).__name__}: {exc}).")
         need_ocr = mode in ("full", "text_only") or enable_currency
         if need_ocr:
             try:
@@ -290,6 +318,11 @@ if _autodemo or _voice_auto or st.button("🔊 Describe This Image", type="prima
                     texts = [b["text"] for b in ocr_blocks]
             except Exception as exc:
                 st.error(f"OCR failed ({type(exc).__name__}: {exc}). Is easyocr installed?")
+        if ocr_blocks:
+            try:
+                info_result = find_important_info(ocr_blocks)
+            except Exception:
+                info_result = None
         if mode in ("full", "objects_only"):
             try:
                 from detector import detect_objects
@@ -339,7 +372,9 @@ if _autodemo or _voice_auto or st.button("🔊 Describe This Image", type="prima
     if currency_warning:
         st.warning(f"⚠️ Currency cross-check: {currency_warning}")
     description = build_description(texts, detections, mode=mode, scene=scene,
-                                    faces=faces_list, currency=currency)
+                                    faces=faces_list, currency=currency,
+                                    quality=quality_result, colors=colors_list,
+                                    qr_texts=qr_texts, info=info_result)
     try:
         save_history(mode, description, texts, detections, scene, faces_list, currency)
     except Exception as exc:
@@ -358,6 +393,20 @@ if _autodemo or _voice_auto or st.button("🔊 Describe This Image", type="prima
                 st.write(f"- {t}")
         else:
             st.write("No clear text found.")
+        if quality_result and quality_result.get("warnings"):
+            st.subheader("📸 Photo Quality")
+            for warning in quality_result["warnings"]:
+                st.warning(warning)
+        if info_result and any(info_result.values()):
+            st.subheader("⭐ Important Information")
+            if info_result.get("expiry"):
+                st.write(f"**Expiry:** {', '.join(info_result['expiry'])}")
+            if info_result.get("amounts"):
+                st.write(f"**Amounts:** {', '.join(info_result['amounts'])}")
+            if info_result.get("dates"):
+                st.write(f"**Dates:** {', '.join(info_result['dates'])}")
+            if info_result.get("phones"):
+                st.write(f"**Phones:** {', '.join(info_result['phones'])}")
     with col2:
         st.subheader("📦 Objects Found")
         if detections:
@@ -400,6 +449,15 @@ if _autodemo or _voice_auto or st.button("🔊 Describe This Image", type="prima
                          "Please verify by touch or with help; do not rely on this alone for money.")
             else:
                 st.write("No currency note could be identified in this image.")
+
+    with col2:
+        if colors_list:
+            st.subheader("🎨 Main Colours (centre)")
+            st.table([{"Colour": c["name"], "Share": f"{c['percent']}%"} for c in colors_list])
+        if qr_texts:
+            st.subheader("🔲 QR / Barcodes Found")
+            for text in qr_texts:
+                st.code(text)
 
     st.subheader("🔊 Listen")
     try:

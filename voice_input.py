@@ -130,6 +130,7 @@ def parse_voice_command(transcript):
     if not core or core in ("thank you", "thanks", "thank you very much", "bye", "goodbye"):
         return {"transcript": str(transcript or "").strip(), "mode": "full",
                 "mode_label": "Full Describe", "scene": False, "currency": False,
+                "colors": False, "qr": False,
                 "faces": False, "capture": False, "describe": False}
 
     if any(p in t for p in ("read only", "only the text", "read the text", "only text")):
@@ -145,6 +146,8 @@ def parse_voice_command(transcript):
         "mode_label": mode_label,
         "scene": any(p in t for p in ("scene", "surroundings", "around me", "around us")),
         "currency": any(p in t for p in ("currenc", "rupee", "note", "cash", "money")),
+        "colors": any(p in t for p in ("colou", "color", "what color", "what colour")),
+        "qr": any(p in t for p in ("qr", "barcode", "scan this code", "scan the code")),
         "faces": any(p in t for p in ("face", "who is", "recognis", "recogniz", "person", "people")),
         "capture": any(p in t for p in ("take a photo", "take photo", "capture", "picture",
                                          "click a photo", "what do you see", "describe this",
