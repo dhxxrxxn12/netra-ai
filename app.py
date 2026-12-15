@@ -127,9 +127,14 @@ def save_history(mode, description, texts, detections, scene, faces, currency):
 
 
 def _voice_command():
-    """Record a spoken command (callback: runs before rerun, may set widget state)."""
+    """Record a spoken command (callback: runs before rerun, may set widget state).
+
+    Hands-free loop: a capture intent ("take a photo", "what do you see")
+    grabs a webcam frame, stores it, and flags auto-describe so the main
+    script processes + speaks it without any further clicks.
+    """
     try:
-        from voice_input import listen, parse_voice_command
+        from voice_input import capture_camera_frame, listen, parse_voice_command
 
         transcript = listen(seconds=4)
         parsed = parse_voice_command(transcript)
@@ -143,6 +148,9 @@ def _voice_command():
                 st.session_state["currency_opt"] = True
             if parsed["faces"]:
                 st.session_state["faces_opt"] = True
+            if parsed.get("capture"):
+                st.session_state["voice_image"] = capture_camera_frame()
+                st.session_state["voice_auto"] = True
     except Exception as exc:
         st.session_state["voice_transcript"] = ""
         st.session_state["voice_error"] = f"{type(exc).__name__}: {exc}"
@@ -167,7 +175,8 @@ with st.sidebar:
     st.header("🎤 Voice Commands")
     st.button("Speak a Command", on_click=_voice_command,
               help="Records 4 seconds. Examples: 'read only the text', "
-                   "'check this currency note', 'who is in front of me'")
+                   "'check this currency note', 'who is in front of me', "
+                   "'take a photo and describe this' (captures + auto-describes)")
     if st.session_state.get("voice_transcript"):
         st.success(f"Heard: “{st.session_state['voice_transcript']}” — settings updated below.")
     if st.session_state.get("voice_error"):
@@ -238,6 +247,10 @@ with tab_camera:
     st.caption("Tip: for CONTINUOUS live narration from your webcam, run "
                "`python live_webcam.py` in a terminal (see README).")
 
+if st.session_state.get("voice_image") is not None:
+    image = st.session_state["voice_image"]
+    st.caption("📷 Photo captured by voice command")
+
 if image is not None:
     st.image(image, caption="Your photo", use_container_width=True)
 
@@ -246,7 +259,10 @@ _autodemo = bool(st.query_params.get("autodemo"))
 if _autodemo:
     demo_mode = True
 
-if _autodemo or st.button("🔊 Describe This Image", type="primary", disabled=image is None and not demo_mode):
+_voice_auto = bool(st.session_state.get("voice_auto"))
+
+if _autodemo or _voice_auto or st.button("🔊 Describe This Image", type="primary", disabled=image is None and not demo_mode):
+    st.session_state["voice_auto"] = False  # hands-free run fires exactly once
     texts, detections, annotated, scene = [], [], None, None
     faces_list, currency = None, None
     ocr_blocks = []

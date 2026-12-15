@@ -144,6 +144,9 @@ python3 -m unittest discover -s tests -v
       "who is in front of me", "describe the surroundings". Silence
       hallucinations ("Thank you.") are filtered. Verified: spoken test
       audio transcribed exactly and parsed to text_only + currency.
+      Capture intents ("take a photo", "what do you see") grab a webcam
+      frame (`capture_camera_frame`) and auto-describe + speak it with no
+      further clicks (verified via AppTest + on a live captured frame).
 
 ## Future ideas
 

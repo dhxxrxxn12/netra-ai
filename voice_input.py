@@ -74,6 +74,32 @@ def listen(seconds=4):
     return transcribe_file(record_audio(seconds=seconds))
 
 
+def capture_camera_frame(camera=0):
+    """Capture one photo from a webcam. Returns a PIL RGB image.
+
+    Raises RuntimeError with a permission hint if the camera is unavailable.
+    """
+    try:
+        import cv2
+    except Exception as exc:
+        raise RuntimeError(f"OpenCV unavailable for camera capture: {type(exc).__name__}: {exc}") from exc
+    cap = cv2.VideoCapture(camera)
+    try:
+        if not cap.isOpened():
+            raise RuntimeError(
+                f"Could not open camera {camera}. Check camera permission for the "
+                "terminal running Streamlit, or try a different camera index."
+            )
+        ok, frame = cap.read()
+        if not ok or frame is None:
+            raise RuntimeError("Camera opened but frame capture failed.")
+    finally:
+        cap.release()
+    from PIL import Image
+
+    return Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+
+
 def parse_voice_command(transcript):
     """Map a spoken phrase to Netra settings (pure logic, unit-testable).
 
@@ -90,7 +116,7 @@ def parse_voice_command(transcript):
     if not core or core in ("thank you", "thanks", "thank you very much", "bye", "goodbye"):
         return {"transcript": str(transcript or "").strip(), "mode": "full",
                 "mode_label": "Full Describe", "scene": False, "currency": False,
-                "faces": False, "describe": False}
+                "faces": False, "capture": False, "describe": False}
 
     if any(p in t for p in ("read only", "only the text", "read the text", "only text")):
         mode, mode_label = "text_only", "Read Text Only"
@@ -106,5 +132,8 @@ def parse_voice_command(transcript):
         "scene": any(p in t for p in ("scene", "surroundings", "around me", "around us")),
         "currency": any(p in t for p in ("currenc", "rupee", "note", "cash", "money")),
         "faces": any(p in t for p in ("face", "who is", "recognis", "recogniz", "person", "people")),
+        "capture": any(p in t for p in ("take a photo", "take photo", "capture", "picture",
+                                         "click a photo", "what do you see", "describe this",
+                                         "look at this", "see this")),
         "describe": bool(t),
     }

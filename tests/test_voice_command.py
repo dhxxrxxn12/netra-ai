@@ -32,6 +32,11 @@ class TestParseVoiceCommand(unittest.TestCase):
         self.assertEqual(r["mode"], "full")
         self.assertTrue(r["describe"])
 
+    def test_capture_intent(self):
+        self.assertTrue(parse_voice_command("Take a photo and describe this")["capture"])
+        self.assertTrue(parse_voice_command("What do you see around me")["capture"])
+        self.assertFalse(parse_voice_command("Read only the text")["capture"])
+
     def test_silence_hallucination_ignored(self):
         # Whisper often outputs "Thank you." when given silence (seen in AppTest clicking)
         self.assertFalse(parse_voice_command("Thank you.")["describe"])
