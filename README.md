@@ -51,6 +51,7 @@ python live_webcam.py --faces             # continuous spoken webcam narration
 | `train_currency.py` | Trains the currency classifier (dataset: ViratGarg/currency on HF) |
 | `live_webcam.py` | Continuous real-time webcam narration CLI (Phase 3) |
 | `docs/make_demo_video.py` | Regenerates the narrated `docs/demo.mp4` |
+| `voice_input.py` | Voice commands: mic recording + local Whisper-tiny + command parser |
 | `outputs/history.csv` | Auto-generated log of every description (Phase 2) |
 | `tests/test_describer.py` | Unit tests for the description logic (stdlib only) |
 
@@ -136,6 +137,13 @@ python3 -m unittest discover -s tests -v
       "Live Webcam (WebRTC)" in the sidebar): annotated YOLO boxes on
       continuous video. Guarded import - the photo app runs without it.
       (Import/server startup verified; interactive camera test needs a browser.)
+
+- [x] **Voice commands** - sidebar "Speak a Command" records 4 seconds,
+      transcribes locally with Whisper-tiny (`voice_input.py`), and applies
+      settings hands-free: "read only the text", "check this currency note",
+      "who is in front of me", "describe the surroundings". Silence
+      hallucinations ("Thank you.") are filtered. Verified: spoken test
+      audio transcribed exactly and parsed to text_only + currency.
 
 ## Future ideas
 

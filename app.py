@@ -126,9 +126,31 @@ def save_history(mode, description, texts, detections, scene, faces, currency):
         ])
 
 
+def _voice_command():
+    """Record a spoken command (callback: runs before rerun, may set widget state)."""
+    try:
+        from voice_input import listen, parse_voice_command
+
+        transcript = listen(seconds=4)
+        parsed = parse_voice_command(transcript)
+        st.session_state["voice_transcript"] = transcript
+        st.session_state["voice_error"] = ""
+        if parsed["describe"]:
+            st.session_state["mode_label"] = parsed["mode_label"]
+            if parsed["scene"]:
+                st.session_state["scene_opt"] = True
+            if parsed["currency"]:
+                st.session_state["currency_opt"] = True
+            if parsed["faces"]:
+                st.session_state["faces_opt"] = True
+    except Exception as exc:
+        st.session_state["voice_transcript"] = ""
+        st.session_state["voice_error"] = f"{type(exc).__name__}: {exc}"
+
+
 with st.sidebar:
     st.header("Settings")
-    mode_label = st.selectbox("What should Netra do?", list(MODES.keys()))
+    mode_label = st.selectbox("What should Netra do?", list(MODES.keys()), key="mode_label")
     mode = MODES[mode_label]
     object_conf = st.slider("Object detection sensitivity", 0.25, 0.90, 0.40, 0.05)
     ocr_conf = st.slider("Text reading sensitivity", 0.10, 0.90, 0.30, 0.05)
@@ -136,10 +158,22 @@ with st.sidebar:
     ocr_langs, tts_lang = LANGUAGE_PACKS[lang_label]
     enable_scene = st.checkbox(
         "Enable Scene Summary (BLIP - slower, first run downloads the model)",
-        value=False,
+        value=False, key="scene_opt",
     )
-    enable_currency = st.checkbox("Check Indian currency note (estimate only)", value=False)
-    enable_faces = st.checkbox("Identify known people (face alerts)", value=False)
+    enable_currency = st.checkbox("Check Indian currency note (estimate only)", value=False, key="currency_opt")
+    enable_faces = st.checkbox("Identify known people (face alerts)", value=False, key="faces_opt")
+
+    st.markdown("---")
+    st.header("🎤 Voice Commands")
+    st.button("Speak a Command", on_click=_voice_command,
+              help="Records 4 seconds. Examples: 'read only the text', "
+                   "'check this currency note', 'who is in front of me'")
+    if st.session_state.get("voice_transcript"):
+        st.success(f"Heard: “{st.session_state['voice_transcript']}” — settings updated below.")
+    if st.session_state.get("voice_error"):
+        st.error(f"Voice command failed: {st.session_state['voice_error']}")
+    st.caption("Hands-free control for blind users. First use downloads the Whisper-tiny model (~75 MB), "
+               "then works offline. Needs microphone permission for the terminal running Streamlit.")
     demo_mode = st.checkbox("Demo Mode (no model download needed)", value=False)
     st.caption(
         "First real run downloads YOLOv8 + EasyOCR models (and BLIP if Scene Summary is on). "
