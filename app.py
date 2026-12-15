@@ -13,6 +13,7 @@ import streamlit as st
 from PIL import Image
 
 from describer import build_description, closeness_from_area, position_from_x
+from image_utils import resize_for_processing
 from speech import synthesize_mp3
 
 # Phase 4: optional live WebRTC video (pip install -r requirements-webrtc.txt).
@@ -136,7 +137,7 @@ def _voice_command():
     try:
         from voice_input import capture_camera_frame, listen, parse_voice_command
 
-        transcript = listen(seconds=4)
+        transcript = listen(seconds=6)
         parsed = parse_voice_command(transcript)
         st.session_state["voice_transcript"] = transcript
         st.session_state["voice_error"] = ""
@@ -174,7 +175,7 @@ with st.sidebar:
     st.markdown("---")
     st.header("🎤 Voice Commands")
     st.button("Speak a Command", on_click=_voice_command,
-              help="Records 4 seconds. Examples: 'read only the text', "
+              help="Records 6 seconds. Examples: 'read only the text', "
                    "'check this currency note', 'who is in front of me', "
                    "'take a photo and describe this' (captures + auto-describes)")
     if st.session_state.get("voice_transcript"):
@@ -252,6 +253,7 @@ if st.session_state.get("voice_image") is not None:
     st.caption("📷 Photo captured by voice command")
 
 if image is not None:
+    image = resize_for_processing(image)  # cap phone-photo size for faster OCR/YOLO
     st.image(image, caption="Your photo", use_container_width=True)
 
 # ?autodemo=1 in the URL auto-runs Demo Mode (used for screenshots / demo video)
@@ -265,6 +267,7 @@ if _autodemo or _voice_auto or st.button("🔊 Describe This Image", type="prima
     st.session_state["voice_auto"] = False  # hands-free run fires exactly once
     texts, detections, annotated, scene = [], [], None, None
     faces_list, currency = None, None
+    currency_warning = None
     ocr_blocks = []
 
     if demo_mode:
@@ -319,17 +322,22 @@ if _autodemo or _voice_auto or st.button("🔊 Describe This Image", type="prima
                            "See the opencv-contrib note in the README.")
         if enable_currency:
             try:
-                from currency import analyze_currency, classify_currency_image
+                from currency import analyze_currency, classify_currency_image, cross_check_warning
 
                 with st.spinner("Checking currency note..."):
+                    heuristic = analyze_currency(image, ocr_blocks)
                     currency = classify_currency_image(image)  # trained model if available
                     if currency is None:
-                        currency = analyze_currency(image, ocr_blocks)
+                        currency = heuristic
                         currency["source"] = "OCR + colour heuristic"
+                    else:
+                        currency_warning = cross_check_warning(currency, heuristic)
             except Exception as exc:
                 st.warning(f"Currency check failed ({type(exc).__name__}: {exc}). "
                            "Text/object results are unaffected.")
 
+    if currency_warning:
+        st.warning(f"⚠️ Currency cross-check: {currency_warning}")
     description = build_description(texts, detections, mode=mode, scene=scene,
                                     faces=faces_list, currency=currency)
     try:

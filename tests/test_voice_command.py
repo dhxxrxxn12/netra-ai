@@ -1,10 +1,22 @@
+import math
 import os
+import struct
 import sys
+import tempfile
 import unittest
+import wave
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from voice_input import parse_voice_command
+from voice_input import is_silent, parse_voice_command
+
+
+def _wav(path, samples):
+    with wave.open(path, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(b"".join(struct.pack("<h", s) for s in samples))
 
 
 class TestParseVoiceCommand(unittest.TestCase):
@@ -46,6 +58,20 @@ class TestParseVoiceCommand(unittest.TestCase):
         r = parse_voice_command("")
         self.assertFalse(r["describe"])
         self.assertEqual(r["mode"], "full")
+
+
+class TestSilenceGate(unittest.TestCase):
+    def test_silent_wav_detected(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "silence.wav")
+            _wav(p, [0] * 1600)
+            self.assertTrue(is_silent(p))
+
+    def test_loud_tone_not_silent(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "tone.wav")
+            _wav(p, [int(20000 * math.sin(i / 10)) for i in range(1600)])
+            self.assertFalse(is_silent(p))
 
 
 if __name__ == "__main__":

@@ -148,6 +148,18 @@ python3 -m unittest discover -s tests -v
       frame (`capture_camera_frame`) and auto-describe + speak it with no
       further clicks (verified via AppTest + on a live captured frame).
 
+### Improvements round
+
+- Silence gate for voice input: quiet recordings return "" instead of
+  Whisper hallucinations (RMS energy check before transcription).
+- Webcam captures downscaled to 1280px and uploads capped at 1600px
+  (`image_utils.py`) - phone photos made OCR/YOLO needlessly slow.
+- Clearer empty result: full mode now says it could not read text *and*
+  found no objects, with concrete re-try tips.
+- Currency cross-check: if the trained classifier and OCR heuristic
+  confidently disagree, the app warns with both denominations.
+- Voice command recording window widened to 6 seconds for longer phrases.
+
 ## Future ideas
 
 - Multi-note / partial-note handling and real-notes field testing

@@ -45,6 +45,8 @@ class TestDescription(unittest.TestCase):
     def test_empty_input_gives_helpful_message(self):
         out = build_description([], [], mode="full")
         self.assertIn("try again", out)
+        self.assertIn("could not read any text", out)
+        self.assertIn("could not detect any objects", out)
 
     def test_scene_included_in_full_mode(self):
         out = build_description(["Fresh Mart"], self.dets, mode="full",

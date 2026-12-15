@@ -179,6 +179,21 @@ def classify_currency_image(image, min_prob=0.5):
         return None
 
 
+def cross_check_warning(classifier_result, heuristic_result):
+    """Warn when the trained classifier and OCR heuristic disagree confidently.
+
+    Returns a warning string or None. Pure logic, unit-testable.
+    """
+    if not classifier_result or not heuristic_result:
+        return None
+    c_denom = classifier_result.get("denomination")
+    h_denom = heuristic_result.get("denomination")
+    if c_denom and h_denom and c_denom != h_denom and heuristic_result.get("level") in ("high", "medium"):
+        return (f"Classifier says ₹{c_denom} but the OCR heuristic says ₹{h_denom} "
+                f"({heuristic_result.get('level')} confidence). Verify carefully by touch or with help.")
+    return None
+
+
 def detect_currency(image, min_confidence=0.3):
     """Full path: run OCR on the image, then analyze."""
     from ocr_reader import extract_text_blocks

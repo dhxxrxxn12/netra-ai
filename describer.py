@@ -101,6 +101,10 @@ def build_description(texts, detections, mode="full", scene=None, faces=None, cu
             parts.append("Currency check: I could not identify a currency note in this image.")
 
     if not parts:
+        if mode == "full":
+            return ("I could not read any text and could not detect any objects in this image. "
+                    "Please try again: add more light, hold the camera steady, "
+                    "and get closer to the shop board, book page, or objects.")
         return ("I could not clearly understand this image. "
                 "Please try again with better light and a closer photo.")
 

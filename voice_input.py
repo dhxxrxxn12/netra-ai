@@ -69,9 +69,21 @@ def transcribe_file(path):
     return str(result.get("text", "")).strip()
 
 
+def is_silent(path, rms_threshold=0.01):
+    """True if the WAV audio is essentially silence (Whisper hallucinates on silence)."""
+    audio, _rate = _read_wav_float(path)
+    if audio.size == 0:
+        return True
+    rms = float((audio.astype(float) ** 2).mean() ** 0.5)
+    return rms < rms_threshold
+
+
 def listen(seconds=4):
-    """Record then transcribe. Returns the transcript string."""
-    return transcribe_file(record_audio(seconds=seconds))
+    """Record then transcribe. Returns '' for silence instead of hallucinations."""
+    path = record_audio(seconds=seconds)
+    if is_silent(path):
+        return ""
+    return transcribe_file(path)
 
 
 def capture_camera_frame(camera=0):
@@ -97,7 +109,9 @@ def capture_camera_frame(camera=0):
         cap.release()
     from PIL import Image
 
-    return Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+    image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+    image.thumbnail((1280, 1280))  # full-HD frames make OCR/YOLO needlessly slow
+    return image
 
 
 def parse_voice_command(transcript):

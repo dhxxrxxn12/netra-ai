@@ -4,7 +4,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from currency import choose_best_currency, color_name_from_rgb
+from currency import choose_best_currency, color_name_from_rgb, cross_check_warning
 
 
 def block(text, h=0.05, a=0.02, conf=0.9):
@@ -32,6 +32,19 @@ class TestChooseCurrency(unittest.TestCase):
         blocks = [block("500", h=0.2, a=0.08), block("100", h=0.2, a=0.08)]
         grey = choose_best_currency(blocks, avg_rgb=(128, 135, 128))
         self.assertEqual(grey["denomination"], 500)
+
+    def test_cross_check_warns_on_confident_disagreement(self):
+        warning = cross_check_warning(
+            {"denomination": 200}, {"denomination": 500, "level": "high"})
+        self.assertIn("₹200", warning)
+        self.assertIn("₹500", warning)
+
+    def test_cross_check_silent_when_agreeing_or_unsure(self):
+        self.assertIsNone(cross_check_warning(
+            {"denomination": 500}, {"denomination": 500, "level": "high"}))
+        self.assertIsNone(cross_check_warning(
+            {"denomination": 200}, {"denomination": 500, "level": "low"}))
+        self.assertIsNone(cross_check_warning(None, {"denomination": 500, "level": "high"}))
 
     def test_color_names(self):
         self.assertEqual(color_name_from_rgb((128, 128, 128)), "grey")
