@@ -1,0 +1,4 @@
+# Optional Phase 4: live webcam in the browser (WebRTC).
+# Install AFTER requirements.txt:  pip install -r requirements-webrtc.txt
+# The main photo app works without this; only the Live Webcam mode needs it.
+streamlit-webrtc>=0.47

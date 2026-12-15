@@ -136,6 +136,49 @@ def analyze_currency(image, blocks):
     return result
 
 
+# ---------------- Phase 4: trained YOLO classifier (optional) ----------------
+# Trained by train_currency.py. If weights exist they are preferred; the
+# OCR+colour heuristic above remains the fallback.
+import os
+
+_CURRENCY_MODEL_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "outputs", "currency_train", "weights", "best.pt"
+)
+_classifier = None
+_classifier_failed = False
+
+
+def classifier_model_exists():
+    return os.path.exists(_CURRENCY_MODEL_PATH)
+
+
+def classify_currency_image(image, min_prob=0.5):
+    """Run the trained classifier. Returns result dict or None if unavailable/low confidence."""
+    global _classifier, _classifier_failed
+    if _classifier_failed or not classifier_model_exists():
+        return None
+    try:
+        if _classifier is None:
+            from ultralytics import YOLO
+
+            _classifier = YOLO(_CURRENCY_MODEL_PATH)
+        results = _classifier.predict(source=image, verbose=False)
+        probs = results[0].probs
+        idx = int(probs.top1)
+        prob = float(probs.top1conf)
+        label = str(results[0].names.get(idx, ""))
+        denomination = int(label) if label.isdigit() else None
+        if denomination is None or prob < min_prob:
+            return None
+        level = "high" if prob >= 0.8 else ("medium" if prob >= 0.65 else "low")
+        return {"denomination": denomination, "level": level, "score": round(prob, 3),
+                "probability": round(prob, 3), "source": "trained classifier",
+                "candidates": {denomination: round(prob, 3)}}
+    except Exception:
+        _classifier_failed = True
+        return None
+
+
 def detect_currency(image, min_confidence=0.3):
     """Full path: run OCR on the image, then analyze."""
     from ocr_reader import extract_text_blocks

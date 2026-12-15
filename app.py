@@ -15,6 +15,43 @@ from PIL import Image
 from describer import build_description, closeness_from_area, position_from_x
 from speech import synthesize_mp3
 
+# Phase 4: optional live WebRTC video (pip install -r requirements-webrtc.txt).
+# Guarded so the photo app keeps working if the extra deps are absent.
+try:
+    import av
+    import cv2 as _cv2
+    from streamlit_webrtc import VideoProcessorBase, WebRtcMode, webrtc_streamer
+
+    WEBRTC_OK = True
+except Exception:
+    WEBRTC_OK = False
+
+if WEBRTC_OK:
+    class NetraLiveProcessor(VideoProcessorBase):
+        """Annotate webcam frames with YOLO boxes (runs detection every 10th frame)."""
+
+        def __init__(self):
+            self.counter = 0
+            self.boxes = []
+
+        def recv(self, frame):
+            img = frame.to_ndarray(format="bgr24")
+            self.counter += 1
+            if self.counter % 10 == 0:
+                try:
+                    from detector import detect_objects
+
+                    detections, _annotated = detect_objects(img, confidence=0.40)
+                    self.boxes = detections
+                except Exception:
+                    self.boxes = []
+            for det in self.boxes:
+                x1, y1, x2, y2 = [int(v) for v in det.get("bbox", [0, 0, 0, 0])]
+                _cv2.rectangle(img, (x1, y1), (x2, y2), (0, 255, 0), 2)
+                _cv2.putText(img, str(det.get("label", "")), (x1, max(y1 - 8, 12)),
+                             _cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+            return av.VideoFrame.from_ndarray(img, format="bgr24")
+
 st.set_page_config(page_title="Netra AI", page_icon="👁", layout="wide")
 
 st.markdown(
@@ -127,12 +164,32 @@ with st.sidebar:
 
                     images = [Image.open(io.BytesIO(p.getvalue())).convert("RGB") for p in person_photos]
                     result = enroll_person(person_name, images)
-                    st.success(f"Enrolled {result['name']}: {result['added']} face sample(s) added, "
+                    st.success(f"Enrolled {result['name']}: {result['added']} LBPH sample(s) + "
+                               f"{result.get('sface_added', 0)} SFace embedding(s) added, "
                                f"{result['skipped']} photo(s) skipped (no face found).")
                 except Exception as exc:
                     st.error(f"Enrollment failed ({type(exc).__name__}: {exc}). "
                              "Face recognition needs opencv-contrib-python-headless — "
                              "see README Phase 3 note.")
+
+app_mode = st.sidebar.radio("App mode", ["Photo Describe", "Live Webcam (WebRTC)"])
+
+if app_mode == "Live Webcam (WebRTC)":
+    st.header("Live Webcam")
+    st.write("Continuous annotated video in the browser. For spoken narration of the "
+             "live scene, use the terminal program: `python live_webcam.py --faces`")
+    if not WEBRTC_OK:
+        st.warning("WebRTC support is not installed. Run: `pip install -r requirements-webrtc.txt`, "
+                   "then restart the app.")
+    else:
+        webrtc_streamer(
+            key="netra-live",
+            mode=WebRtcMode.SENDRECV,
+            video_processor_factory=NetraLiveProcessor,
+            media_stream_constraints={"video": True, "audio": False},
+            async_processing=True,
+        )
+    st.stop()
 
 tab_upload, tab_camera = st.tabs(["Upload Photo", "Take Photo / Live Snapshot"])
 image = None
@@ -150,7 +207,12 @@ with tab_camera:
 if image is not None:
     st.image(image, caption="Your photo", use_container_width=True)
 
-if st.button("🔊 Describe This Image", type="primary", disabled=image is None and not demo_mode):
+# ?autodemo=1 in the URL auto-runs Demo Mode (used for screenshots / demo video)
+_autodemo = bool(st.query_params.get("autodemo"))
+if _autodemo:
+    demo_mode = True
+
+if _autodemo or st.button("🔊 Describe This Image", type="primary", disabled=image is None and not demo_mode):
     texts, detections, annotated, scene = [], [], None, None
     faces_list, currency = None, None
     ocr_blocks = []
@@ -207,10 +269,13 @@ if st.button("🔊 Describe This Image", type="primary", disabled=image is None 
                            "See the opencv-contrib note in the README.")
         if enable_currency:
             try:
-                from currency import analyze_currency
+                from currency import analyze_currency, classify_currency_image
 
                 with st.spinner("Checking currency note..."):
-                    currency = analyze_currency(image, ocr_blocks)
+                    currency = classify_currency_image(image)  # trained model if available
+                    if currency is None:
+                        currency = analyze_currency(image, ocr_blocks)
+                        currency["source"] = "OCR + colour heuristic"
             except Exception as exc:
                 st.warning(f"Currency check failed ({type(exc).__name__}: {exc}). "
                            "Text/object results are unaffected.")
@@ -268,9 +333,12 @@ if st.button("🔊 Describe This Image", type="primary", disabled=image is None 
         if currency is not None:
             st.subheader("💵 Currency Check (estimate)")
             if currency.get("denomination"):
+                source = currency.get("source", "OCR + colour heuristic")
+                detail = (f"classifier probability {currency['probability']:.0%}"
+                          if source == "trained classifier" and "probability" in currency
+                          else f"dominant colour: {currency.get('color_hint', 'unknown')}")
                 st.write(f"**Possibly a ₹{currency['denomination']} note** — "
-                         f"{currency.get('level', 'low')} confidence "
-                         f"(dominant colour: {currency.get('color_hint', 'unknown')}). "
+                         f"{currency.get('level', 'low')} confidence ({source}, {detail}). "
                          "Please verify by touch or with help; do not rely on this alone for money.")
             else:
                 st.write("No currency note could be identified in this image.")

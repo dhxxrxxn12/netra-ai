@@ -1,10 +1,16 @@
 # Netra AI - Vision Assistant for Blind Users
 
-**Phase 1 (this build):** Upload or capture a photo -> EasyOCR reads text ->
-YOLOv8n finds objects (left / centre / right, close / far) -> one description
-paragraph -> spoken audio (gTTS) + downloadable MP3.
+Netra AI turns a photo into a spoken description for blind users:
+EasyOCR reads text, YOLOv8 finds objects (with left/centre/right and
+close/far positions), BLIP summarizes the scene, SFace recognizes enrolled
+people, a trained classifier identifies Indian currency notes, and gTTS
+speaks it all. A continuous live-webcam mode (`live_webcam.py`) narrates
+surroundings in real time.
 
-No model training needed - all pretrained models.
+![Netra AI app in demo mode](docs/screenshots/demo_result.png)
+
+🎬 **Demo video:** [`docs/demo.mp4`](docs/demo.mp4) (90 seconds, narrated;
+regenerate anytime with `python docs/make_demo_video.py`)
 
 ## Run it
 
@@ -14,6 +20,14 @@ python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 streamlit run app.py
+```
+
+Optional Phase 4 extras:
+
+```bash
+pip install -r requirements-webrtc.txt   # live browser webcam mode
+python train_currency.py                  # retrain currency classifier (needs datasets/indian_currency_raw)
+python live_webcam.py --faces             # continuous spoken webcam narration
 ```
 
 > First real (non-Demo) run downloads YOLOv8 weights (~6 MB) and EasyOCR
@@ -32,9 +46,11 @@ streamlit run app.py
 | `describer.py` | Pure logic: positions from box coordinates, final sentences |
 | `speech.py` | gTTS MP3 for the web app; pyttsx3 for offline/local scripts |
 | `captioner.py` | BLIP scene captioning (lazy-loaded, optional) |
-| `faces.py` | Known-person enrollment + identification (Haar + LBPH, Phase 3) |
-| `currency.py` | Indian currency note estimate from OCR + colour (Phase 3) |
+| `faces.py` | Known-person enrollment + identification: SFace/YuNet primary, Haar+LBPH fallback (Phases 3-4) |
+| `currency.py` | Currency: trained YOLO classifier if present, else OCR+colour heuristic fallback |
+| `train_currency.py` | Trains the currency classifier (dataset: ViratGarg/currency on HF) |
 | `live_webcam.py` | Continuous real-time webcam narration CLI (Phase 3) |
+| `docs/make_demo_video.py` | Regenerates the narrated `docs/demo.mp4` |
 | `outputs/history.csv` | Auto-generated log of every description (Phase 2) |
 | `tests/test_describer.py` | Unit tests for the description logic (stdlib only) |
 
@@ -94,15 +110,35 @@ python3 -m unittest discover -s tests -v
 
 ### Phase 3 limitations (honest list)
 
-- Face recognition works best when enrollment photos resemble how the camera
-  will be used (similar distance/framing). LBPH is a classic baseline - it
-  can miss tight crops and is sensitive to large framing changes.
-- Currency ID is an OCR+colour estimate, not a bank-grade authenticator:
-  folds, reverse side, serial numbers and poor light can mislead it.
+- Face recognition works best with clear enrollment photos; SFace (Phase 4)
+  is much more robust than the LBPH fallback, but extreme angles/light still fail.
+- Currency ID (classifier or heuristic) is an estimate, not a bank-grade
+  authenticator: folds, reverse side, other denominations in frame, serial
+  numbers and poor light can mislead it. Always verify by touch.
 - Live mode needs camera permission for your terminal; run it locally.
+
+## Phase 4 (done)
+
+- [x] **SFace/YuNet face recognition** - `faces.py` now enrolls SFace
+      embeddings (models auto-download to `models/`, git-ignored) and
+      prefers them over LBPH. Cosine threshold 0.50, tuned on Olivetti:
+      same-person held-outs scored 0.65-0.72, impostors 0.40-0.42.
+      Verified: in a two-face scene photo the enrolled person was
+      recognized and the stranger correctly announced as unknown.
+- [x] **Trained currency classifier** - `train_currency.py` fine-tunes
+      YOLOv8n-cls on ViratGarg/currency (630 images, 7 denominations incl.
+      withdrawn ₹2000). **Validation top-1 accuracy 99.2% (125/126)**;
+      only one ₹20 image was misclassified. Weights land in
+      `outputs/currency_train/` (git-ignored; retrain anytime) and the app
+      falls back to the OCR+colour heuristic below 50% classifier confidence.
+- [x] **WebRTC live view** - optional browser live mode
+      (`pip install -r requirements-webrtc.txt`, then choose
+      "Live Webcam (WebRTC)" in the sidebar): annotated YOLO boxes on
+      continuous video. Guarded import - the photo app runs without it.
+      (Import/server startup verified; interactive camera test needs a browser.)
 
 ## Future ideas
 
-- SFace/YuNet embedding-based face recognition (more robust than LBPH)
-- Currency classifier trained on a real Indian notes dataset
-- WebRTC live video in the browser (`streamlit-webrtc`)
+- Multi-note / partial-note handling and real-notes field testing
+- On-device phone app wrapper (e.g. Streamlit mobile capture flow)
+- Hindi/Tamil end-to-end field test with real printed text photos

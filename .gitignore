@@ -3,6 +3,8 @@ __pycache__/
 *.pyc
 *.pt
 outputs/
+models/
+datasets/
 .agents/
 .claude/
 sample_images/*
