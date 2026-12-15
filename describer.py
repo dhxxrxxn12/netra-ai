@@ -1,0 +1,107 @@
+"""Turn raw OCR + detection results into a spoken-friendly description.
+
+This module has no heavy dependencies, so it can be unit-tested anywhere.
+"""
+
+
+def _article(word: str) -> str:
+    return "an" if word[:1].lower() in "aeiou" else "a"
+
+
+def position_from_x(x_center_norm: float) -> str:
+    """Map a normalized x-centre (0..1 across the image) to a spoken position."""
+    if x_center_norm < 0.33:
+        return "on your left"
+    if x_center_norm <= 0.66:
+        return "in front of you"
+    return "on your right"
+
+
+def closeness_from_area(area_ratio: float) -> str:
+    """Estimate closeness from bounding-box area relative to the whole image."""
+    if area_ratio > 0.35:
+        return ", very close to you"
+    if area_ratio > 0.15:
+        return ", close to you"
+    if area_ratio > 0.05:
+        return ", a little away from you"
+    return ", a little far away"
+
+
+def _clean_texts(texts):
+    cleaned = []
+    seen = set()
+    for text in texts or []:
+        text = " ".join(str(text).split()).strip()
+        key = text.lower()
+        if text and key not in seen:
+            seen.add(key)
+            cleaned.append(text)
+    return cleaned
+
+
+def build_description(texts, detections, mode="full", scene=None, faces=None, currency=None):
+    """Build the final description that will be shown and spoken.
+
+    texts: list[str] from OCR
+    detections: list[dict] with keys label, confidence, x_center_norm, area_ratio
+    mode: "full" | "text_only" | "objects_only"
+    scene: optional one-line BLIP caption (used in full/objects modes)
+    faces: optional [{'name', 'known', 'x_center_norm'}, ...] from faces.py
+    currency: optional result dict from currency.py (None = check not run)
+    """
+    parts = []
+
+    if mode in ("full", "objects_only") and scene:
+        scene_text = " ".join(str(scene).split()).strip().rstrip(".")
+        if scene_text:
+            parts.append(f"Scene: {scene_text}.")
+
+    if mode in ("full", "text_only"):
+        clean = _clean_texts(texts)
+        if clean:
+            joined = "; ".join(clean[:20])
+            parts.append(f"Text found in the image: {joined}.")
+        elif mode == "text_only":
+            parts.append("I could not clearly read any text in this image. "
+                         "Please try again with better light and a closer photo.")
+
+    if mode in ("full", "objects_only"):
+        ordered = sorted(detections or [], key=lambda d: d.get("confidence", 0), reverse=True)
+        if ordered:
+            sentences = []
+            for det in ordered[:8]:
+                label = str(det.get("label", "object")).replace("_", " ")
+                pos = position_from_x(float(det.get("x_center_norm", 0.5)))
+                close = closeness_from_area(float(det.get("area_ratio", 0.0)))
+                sentences.append(f"{_article(label)} {label} {pos}{close}")
+            parts.append("Objects detected: " + "; ".join(sentences) + ".")
+        elif mode == "objects_only":
+            parts.append("I could not clearly detect any objects in this image.")
+
+    if mode in ("full", "objects_only") and faces:
+        sentences = []
+        for face in faces:
+            pos = position_from_x(float(face.get("x_center_norm", 0.5)))
+            if face.get("known"):
+                sentences.append(f"{face.get('name', 'A known person')} is {pos}")
+            else:
+                sentences.append(f"An unknown person is {pos}")
+        parts.append("People detected: " + "; ".join(sentences) + ".")
+
+    if currency is not None:
+        denom = currency.get("denomination")
+        if denom:
+            parts.append(
+                f"Currency check: this may be a {denom} rupee note "
+                f"({currency.get('level', 'low')} confidence). Please verify by touch "
+                f"or with help, because a camera can be misled by light and folds."
+            )
+        else:
+            parts.append("Currency check: I could not identify a currency note in this image.")
+
+    if not parts:
+        return ("I could not clearly understand this image. "
+                "Please try again with better light and a closer photo.")
+
+    return " ".join(parts)

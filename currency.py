@@ -1,0 +1,144 @@
+"""Indian currency note identification (estimate, not a guarantee).
+
+Strategy: EasyOCR reads the big denomination numeral ("500", "₹200" ...).
+The largest printed denomination number dominates a note's OCR blocks, so we
+score candidate values by text height/area/frequency and use the note's
+dominant colour only as a small tie-breaker. No training dataset needed.
+
+Always present the result as an estimate - lighting, folds, the reverse
+side, and other printed numbers (serial numbers, years) can mislead OCR.
+"""
+
+import colorsys
+import re
+
+DENOMINATIONS = [10, 20, 50, 100, 200, 500]
+_VALUE_RE = re.compile(r"(?<!\d)(2000|1000|500|200|100|50|20|10)(?!\d)")
+_RUPEE_HINT_RE = re.compile(r"(₹|rs\.?|rupees?|hund|fifty|twenty)", re.IGNORECASE)
+
+
+def color_name_from_rgb(rgb) -> str:
+    r, g, b = [min(max(c, 0), 255) / 255 for c in rgb]
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    hue = h * 360
+    if s < 0.18:
+        return "grey"
+    if hue < 15 or hue >= 345:
+        return "red"
+    if hue < 40:
+        return "brown" if v < 0.65 else "orange"
+    if hue < 70:
+        return "yellow"
+    if hue < 160:
+        return "green"
+    if hue < 200:
+        return "cyan/blue-green"
+    if hue < 290:
+        return "purple/lavender"
+    return "pink/magenta"
+
+
+def _color_matches(rgb, denomination) -> bool:
+    if rgb is None:
+        return False
+    r, g, b = [min(max(c, 0), 255) / 255 for c in rgb]
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    hue = h * 360
+    if denomination == 10:    # chocolate brown
+        return 15 <= hue < 40 and v < 0.65 and s > 0.2
+    if denomination == 20:    # greenish-yellow
+        return 35 <= hue < 90 and s > 0.25
+    if denomination == 50:    # cyan / blue-green
+        return 150 <= hue < 205 and s > 0.2
+    if denomination == 100:   # lavender / purple
+        return 240 <= hue < 295
+    if denomination == 200:   # bright yellow-orange
+        return 35 <= hue < 70 and v > 0.55 and s > 0.4
+    if denomination == 500:   # steel grey / grey-green
+        return s < 0.28
+    return False
+
+
+def choose_best_currency(blocks, avg_rgb=None):
+    """Pure scoring logic (unit-testable without any models).
+
+    blocks: [{'text', 'confidence', 'area_ratio', 'height_ratio'}, ...] from OCR.
+    Returns {'denomination': int|None, 'level': 'high'|'medium'|'low'|'none',
+             'score': float, 'candidates': {denom: score}}
+    """
+    scores = {}
+    counts = {}
+    has_rupee_hint = any(_RUPEE_HINT_RE.search(str(b.get("text", ""))) for b in blocks or [])
+    for block in blocks or []:
+        text = str(block.get("text", "")).replace(",", "")
+        for raw in _VALUE_RE.findall(text):
+            value = int(raw)
+            if value not in DENOMINATIONS:
+                continue
+            counts[value] = counts.get(value, 0) + 1
+            score = scores.get(value, 0.0)
+            score += float(block.get("height_ratio", 0.0)) * 10.0
+            score += float(block.get("area_ratio", 0.0)) * 5.0
+            score += float(block.get("confidence", 0.5))
+            if _RUPEE_HINT_RE.search(text):
+                score += 1.5
+            scores[value] = score
+
+    for value in scores:
+        scores[value] += (counts[value] - 1) * 0.75  # repeated mentions help a little
+        if has_rupee_hint:
+            scores[value] += 0.5
+        if _color_matches(avg_rgb, value):
+            scores[value] += 0.75
+
+    if not scores:
+        return {"denomination": None, "level": "none", "score": 0.0, "candidates": {}}
+
+    ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
+    best_value, best_score = ranked[0]
+    margin = best_score - (ranked[1][1] if len(ranked) > 1 else 0.0)
+    if best_score >= 3.0 and margin >= 1.5:
+        level = "high"
+    elif best_score >= 1.5:
+        level = "medium"
+    else:
+        level = "low"
+    return {
+        "denomination": best_value,
+        "level": level,
+        "score": round(best_score, 2),
+        "candidates": {k: round(v, 2) for k, v in ranked},
+    }
+
+
+def average_rgb(image):
+    """Average RGB of an image (PIL, file path, or numpy array)."""
+    from PIL import Image
+
+    if isinstance(image, (str, bytes)):
+        with Image.open(image) as im:
+            image = im.convert("RGB").copy()
+    elif not isinstance(image, Image.Image):
+        image = Image.fromarray(image)
+    img = image.convert("RGB").resize((80, 80))
+    pixels = [p for p in img.getdata() if not (p[0] > 240 and p[1] > 240 and p[2] > 240)]
+    if not pixels:
+        pixels = list(img.getdata())
+    n = len(pixels)
+    return tuple(sum(p[i] for p in pixels) / n for i in range(3))
+
+
+def analyze_currency(image, blocks):
+    """Combine OCR blocks (already extracted) with colour to guess the note."""
+    rgb = average_rgb(image)
+    result = choose_best_currency(blocks, avg_rgb=rgb)
+    result["color_hint"] = color_name_from_rgb(rgb)
+    return result
+
+
+def detect_currency(image, min_confidence=0.3):
+    """Full path: run OCR on the image, then analyze."""
+    from ocr_reader import extract_text_blocks
+
+    blocks = extract_text_blocks(image, min_confidence=min_confidence)
+    return analyze_currency(image, blocks)

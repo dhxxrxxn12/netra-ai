@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+*.pt
+outputs/
+.agents/
+.claude/
+sample_images/*
+!sample_images/.gitkeep
